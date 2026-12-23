@@ -1,48 +1,51 @@
 # Live Handoff
 
 ## Goal
-Dentist wants offline-capable oral health screening form: DMFT/dmft, PUFA/pufa,
-CPITN, oral cancer screening. GitHub Pages frontend (static PWA), Google
-Apps Script + Sheets backend. Must work with zero connectivity in field camps.
+Dentist's offline-capable oral health screening PWA: DMFT/dmft, PUFA/pufa,
+CPITN, oral cancer screening. GitHub Pages frontend + Google Apps
+Script/Sheets backend. Must work with zero connectivity in field camps.
 
 ## State
-- Repo was empty at session start. Built full PWA, pushed to
-  `claude/nice-goldberg-d7pv4c` (this IS the repo's default branch now, since
-  repo had no prior branches — no `main` exists, so no PR made/possible).
-- Files: index.html, css/styles.css, js/{scoring,db,sync,app}.js,
-  service-worker.js, manifest.json, assets/icons/*, apps-script/Code.gs,
-  README.md, docs/CLINICAL-REFERENCE.md.
-- Verified end-to-end with real headless Chromium (Playwright): full form
-  flow, offline reload, sync vs mock Apps Script server, bad-access-code
-  rejection. All passing, no console errors.
-- Latest commit (9c8b8e2): renamed patient "Gender" field -> "Sex", cut to
-  Male/Female only (no blank/Other), across index.html, js/app.js,
-  apps-script/Code.gs. Also tested live, works.
-- User has NOT yet done Google Sheet / Apps Script deploy or GitHub Pages
-  setup — that's on them, steps are in README.md.
+- Repo default branch `claude/nice-goldberg-d7pv4c` (no `main`, no PR
+  possible/made). Full PWA built, Gender->Sex rename done, Sheet-columns
+  lazy-creation bug fixed (doGet + testSetup()) - all from earlier sessions.
+- This session: created Google Sheet "Oral Screening Data" (user's Drive)
+  for the user, but could NOT bind/deploy Apps Script to it or write
+  headers (no Apps Script API access; Sheets MCP connector got
+  permission-denied on a Drive-created spreadsheet it didn't make itself)
+  - still needs user's manual Extensions>Apps Script setup.
+- GitHub Pages enable attempt blocked by proxy (repo-settings API path not
+  permitted) - gave user manual Settings>Pages steps instead.
+- Did a code-grounded UX review (8 findings, prioritized by data-loss risk).
+- Implemented + shipped the top 2: draft autosave (commit bc4602d) and
+  sync-failure-reason surfacing (same commit). Verified via real Playwright
+  runs (mock Apps Script servers: invalid_access_code / network-unreachable
+  / ok) - all passed, then pushed.
 
 ## Key decisions (why)
-- Both child (dmft/pufa) + adult (DMFT/PUFA) via toggle; mixed dentition
-  (ages 6-12) -> examiner picks one set, no true mixed chart (scope cut).
-- Full interactive 32/20-tooth chart + full 6-sextant CPITN (user's explicit
-  choice over quick-count/simplified alternatives).
-- Access code + Apps Script URL live in browser localStorage via in-app
-  Settings screen, never committed to repo (it's public).
-- Sync POST uses `Content-Type: text/plain` (not json) specifically to
-  dodge CORS preflight — Apps Script can't handle OPTIONS. Verified working.
-- Anonymized patient ID recommended, not enforced — Sheets isn't HIPAA-grade.
+- Draft only starts autosaving from the dmft step onward (not during quick
+  patient-info entry) - avoids cluttering home screen with near-empty drafts.
+- Single-draft-slot design (localStorage, not IndexedDB) - simplest fix for
+  the actual risk (losing a half-charted exam), not a multi-draft system.
+- "+New Screening" with an existing draft now confirms before overwriting;
+  discard also confirms - cheap native `confirm()`, no new modal UI built.
+- sync.js describeFailure() maps known Apps Script error codes
+  (invalid_access_code, server_not_configured, etc.) to human text; falls
+  back to the fetch error message for network failures.
 
 ## Gotchas
-- Fixed real bug: `.modal-overlay[hidden]` wasn't hiding — author
-  `display:flex` beat UA `[hidden]` default. Added explicit
-  `.modal-overlay[hidden]{display:none}`.
-- ACCESS_CODE must be set via Apps Script Script Properties, not hardcoded
-  (Code.gs is a public template in repo).
-- If user deployed Sheet before Sex rename, old column was "patientGender";
-  new writes use "patientSex" — may need manual header reconciliation.
+- A PostToolUse formatter hook rewrites whole-file quote style on every
+  Edit, inflating diffs far beyond the actual logic change - cosmetic only.
+- Google Sheets MCP connector can't write to spreadsheets Drive's connector
+  created - cross-connector permission boundary, not a propagation delay
+  (confirmed via repeated retries).
 
 ## Open questions / next steps
-- Waiting on user to: create Sheet, paste Code.gs, set ACCESS_CODE, deploy
-  Web App, enable Pages (branch claude/nice-goldberg-d7pv4c, root), set
-  Settings screen on-device.
-- Offered to help verify live sync once they've done Google-side setup.
+- User's "Give me the link" from an earlier turn was answered (repo URL +
+  Pages URL pattern) but Pages enablement + Apps Script binding are still
+  pending on the user's side.
+- 6 more UX findings from the review not yet actioned (hardware back
+  button, no confirm before discard mid-wizard [now partly covered by
+  draft persistence], no record editing, no step validation before
+  Review, generic toast-only errors, lowercase sex in review text) -
+  offer if user wants more.
