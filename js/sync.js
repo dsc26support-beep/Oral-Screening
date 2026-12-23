@@ -8,16 +8,40 @@
  * normal JSON content-type fetch would otherwise fail cross-origin.
  */
 (function (global) {
-  'use strict';
+  "use strict";
 
-  var SETTINGS_KEY = 'oral_screening_settings';
+  var SETTINGS_KEY = "oral_screening_settings";
   var BASE_RETRY_MS = 5000;
   var MAX_RETRY_MS = 5 * 60 * 1000;
 
   var retryDelay = BASE_RETRY_MS;
   var retryTimer = null;
   var syncing = false;
+  var lastError = null;
   var listeners = [];
+
+  function describeFailure(response, err) {
+    if (response) {
+      switch (response.error) {
+        case "invalid_access_code":
+          return "Invalid access code - check Settings.";
+        case "server_not_configured":
+          return "Server not set up yet - set ACCESS_CODE in Apps Script.";
+        case "missing_body":
+        case "missing_id":
+          return "Server rejected the record (missing data).";
+        case "exception":
+          return "Server error: " + (response.message || "unknown");
+        default:
+          return response.message || "Server rejected this record.";
+      }
+    }
+    return (
+      "Could not reach the server (" +
+      (err && err.message ? err.message : "network error") +
+      ")."
+    );
+  }
 
   function getSettings() {
     try {
@@ -47,9 +71,12 @@
         pendingCount: pending.length,
         syncing: syncing,
         online: navigator.onLine,
-        configured: isConfigured()
+        configured: isConfigured(),
+        lastError: lastError,
       };
-      listeners.forEach(function (fn) { fn(status); });
+      listeners.forEach(function (fn) {
+        fn(status);
+      });
     });
   }
 
@@ -57,14 +84,14 @@
     var settings = getSettings();
     var payload = JSON.stringify({
       accessCode: settings.accessCode,
-      record: record
+      record: record,
     });
     return fetch(settings.appsScriptUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: payload
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: payload,
     }).then(function (res) {
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (!res.ok) throw new Error("HTTP " + res.status);
       return res.json();
     });
   }
@@ -80,6 +107,7 @@
       if (pending.length === 0) {
         syncing = false;
         retryDelay = BASE_RETRY_MS;
+        lastError = null;
         notify();
         return;
       }
@@ -90,12 +118,19 @@
           return postRecord(record)
             .then(function (response) {
               if (response && response.ok) {
-                return global.ScreeningDB.markSynced(record.id, new Date().toISOString());
+                return global.ScreeningDB.markSynced(
+                  record.id,
+                  new Date().toISOString(),
+                );
               }
               hadFailure = true;
+              lastError = describeFailure(response, null);
+              return global.ScreeningDB.setSyncError(record.id, lastError);
             })
-            .catch(function () {
+            .catch(function (err) {
               hadFailure = true;
+              lastError = describeFailure(null, err);
+              return global.ScreeningDB.setSyncError(record.id, lastError);
             });
         });
       });
@@ -106,6 +141,7 @@
           scheduleRetry();
         } else {
           retryDelay = BASE_RETRY_MS;
+          lastError = null;
         }
         notify();
       });
@@ -122,11 +158,11 @@
     return syncPending();
   }
 
-  global.addEventListener('online', function () {
+  global.addEventListener("online", function () {
     retryDelay = BASE_RETRY_MS;
     syncPending();
   });
-  global.addEventListener('offline', notify);
+  global.addEventListener("offline", notify);
 
   global.SyncEngine = {
     getSettings: getSettings,
@@ -135,6 +171,6 @@
     onStatusChange: onStatusChange,
     syncNow: syncNow,
     syncPending: syncPending,
-    notify: notify
+    notify: notify,
   };
 })(window);
