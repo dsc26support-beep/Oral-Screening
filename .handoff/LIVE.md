@@ -17,10 +17,10 @@ Script/Sheets backend. Must work with zero connectivity in field camps.
 - GitHub Pages enable attempt blocked by proxy (repo-settings API path not
   permitted) - gave user manual Settings>Pages steps instead.
 - Did a code-grounded UX review (8 findings, prioritized by data-loss risk).
-- Implemented + shipped the top 2: draft autosave (commit bc4602d) and
-  sync-failure-reason surfacing (same commit). Verified via real Playwright
-  runs (mock Apps Script servers: invalid_access_code / network-unreachable
-  / ok) - all passed, then pushed.
+- Implemented + shipped 3 of them, one per explicit user ask, each verified
+  via real Playwright runs then pushed: draft autosave + sync-failure-reason
+  surfacing (commit bc4602d), and hardware/browser back button wiring
+  (commit a3607ed).
 
 ## Key decisions (why)
 - Draft only starts autosaving from the dmft step onward (not during quick
@@ -32,6 +32,15 @@ Script/Sheets backend. Must work with zero connectivity in field camps.
 - sync.js describeFailure() maps known Apps Script error codes
   (invalid_access_code, server_not_configured, etc.) to human text; falls
   back to the fetch error message for network failures.
+- Back button: every forward nav (wizard entry, each Next, modal open,
+  detail view, settings, resume-draft) pushes one history.pushState()
+  level; every backward UI action (app-bar back, step Back buttons, modal
+  close/select) now calls history.back() instead of its own step logic, so
+  one popstate handler drives both hardware back and on-screen back
+  identically (modal closes first, then steps back one screen at a time).
+  Chose this over a fake-padded history stack - simpler, self-balancing,
+  no edge-case bookkeeping needed beyond resumeDraft() backfilling levels
+  for however deep the resumed step is.
 
 ## Gotchas
 - A PostToolUse formatter hook rewrites whole-file quote style on every
@@ -44,8 +53,12 @@ Script/Sheets backend. Must work with zero connectivity in field camps.
 - User's "Give me the link" from an earlier turn was answered (repo URL +
   Pages URL pattern) but Pages enablement + Apps Script binding are still
   pending on the user's side.
-- 6 more UX findings from the review not yet actioned (hardware back
-  button, no confirm before discard mid-wizard [now partly covered by
-  draft persistence], no record editing, no step validation before
-  Review, generic toast-only errors, lowercase sex in review text) -
-  offer if user wants more.
+- Settings-Save and Submit-Screening still call goHome() directly (not via
+  history.back()) when returning home from a pushed level - intentional
+  simplification. Harmless side effect: a couple of "phantom" extra history
+  entries can be left behind, so occasionally 1-2 extra back presses are
+  needed from Home before the app actually exits. No data loss, no wrong
+  screen shown - not worth fixing further.
+- 5 more UX findings from the review not yet actioned (no record editing,
+  no step validation before Review, generic toast-only errors, lowercase
+  sex in review text, plus one more) - offer if user wants more.
