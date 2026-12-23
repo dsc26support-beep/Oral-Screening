@@ -118,6 +118,28 @@
   }
 
   qs("btn-back").addEventListener("click", function () {
+    history.back();
+  });
+
+  // ---- hardware/browser back button --------------------------------------
+  // Every forward navigation below pushes one history entry so the device
+  // back button (Android) or browser back drives the exact same logic as
+  // the in-app back controls, instead of exiting the page/app outright.
+  // handleBack() derives what to undo purely from current in-memory state
+  // (modal visibility, currentStep), so it works whether triggered by a
+  // real back press or by one of our own history.back() calls below.
+
+  function pushLevel() {
+    history.pushState({ appStep: true }, "", location.href);
+  }
+
+  function handleBack() {
+    if (!qs("tooth-modal").hidden) {
+      qs("tooth-modal").hidden = true;
+      renderDmftStep();
+      saveDraft();
+      return;
+    }
     if (currentStep) {
       var idx = STEPS.indexOf(currentStep);
       if (idx <= 0) {
@@ -125,14 +147,17 @@
         return;
       }
       goToStep(STEPS[idx - 1]);
-    } else {
-      goHome();
+      return;
     }
-  });
+    goHome();
+  }
+
+  window.addEventListener("popstate", handleBack);
 
   qs("btn-settings").addEventListener("click", function () {
     loadSettingsForm();
     showScreen("settings");
+    pushLevel();
   });
 
   function goHome() {
@@ -267,7 +292,7 @@
     qs("input-examiner").value = wizard.examiner;
     qs("input-location").value = wizard.campLocation;
     qs("input-consent").checked = false;
-    goToStep("patient");
+    if (goToStep("patient")) pushLevel();
   });
 
   document
@@ -293,15 +318,16 @@
     if (step === "patient") {
       currentStep = "patient";
       showScreen("patient");
-      return;
+      return true;
     }
     if (currentStep === "patient" && step !== "patient") {
-      if (!validatePatientStep()) return;
+      if (!validatePatientStep()) return false;
       collectPatientStep();
     }
     currentStep = step;
     renderCurrentStep(step);
     saveDraft();
+    return true;
   }
 
   function renderCurrentStep(step) {
@@ -333,6 +359,11 @@
     currentStep = draft.currentStep;
     populatePatientFormFromWizard();
     renderCurrentStep(currentStep);
+    // Jumping straight into a step skips the per-step pushLevel() calls a
+    // normal forward walk would have made - backfill them so the back
+    // button still walks out one step at a time instead of exiting early.
+    var depth = STEPS.indexOf(currentStep) + 1;
+    for (var i = 0; i < depth; i++) pushLevel();
   }
 
   function validatePatientStep() {
@@ -432,17 +463,16 @@
       btn.textContent = info.short + " - " + info.label;
       btn.addEventListener("click", function () {
         wizard.dmft.teeth[toothId] = code;
-        modal.hidden = true;
-        renderDmftStep();
-        saveDraft();
+        history.back();
       });
       optionsEl.appendChild(btn);
     });
     modal.hidden = false;
+    pushLevel();
   }
 
   qs("tooth-modal-close").addEventListener("click", function () {
-    qs("tooth-modal").hidden = true;
+    history.back();
   });
 
   // ---- PUFA step ----------------------------------------------------------
@@ -756,13 +786,12 @@
 
   document.querySelectorAll("[data-next]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      goToStep(btn.getAttribute("data-next"));
+      if (goToStep(btn.getAttribute("data-next"))) pushLevel();
     });
   });
   document.querySelectorAll("[data-back]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      var idx = STEPS.indexOf(currentStep);
-      goToStep(idx > 0 ? STEPS[idx - 1] : "patient");
+      history.back();
     });
   });
 
@@ -876,6 +905,7 @@
     qs("detail-content").innerHTML = html;
     currentStep = null;
     showScreen("detail");
+    pushLevel();
   }
 
   qs("btn-sync-now").addEventListener("click", function () {
