@@ -76,8 +76,10 @@ function doPost(e) {
     }
 
     var sheet = getOrCreateSheet();
-    if (findRowById(sheet, record.id) !== -1) {
-      return jsonResponse({ ok: true, id: record.id, duplicate: true });
+    var existingRow = findRowById(sheet, record.id);
+    if (existingRow !== -1) {
+      updateRecordRow(sheet, existingRow, record);
+      return jsonResponse({ ok: true, id: record.id, updated: true });
     }
     appendRecord(sheet, record);
     return jsonResponse({ ok: true, id: record.id });
@@ -108,13 +110,27 @@ function findRowById(sheet, id) {
 }
 
 function appendRecord(sheet, r) {
+  sheet.appendRow(buildRow(r));
+}
+
+/**
+ * Overwrites an existing row in place (same column layout as appendRecord)
+ * so re-submitting an edited screening updates the Sheet instead of being
+ * silently skipped as a duplicate id.
+ */
+function updateRecordRow(sheet, rowNum, r) {
+  var row = buildRow(r);
+  sheet.getRange(rowNum, 1, 1, row.length).setValues([row]);
+}
+
+function buildRow(r) {
   var dmftScores = (r.dmft && r.dmft.scores) || {};
   var pufaScores = (r.pufa && r.pufa.scores) || {};
   var cpitnSextants = (r.cpitn && r.cpitn.sextants) || {};
   var cpitnScores = (r.cpitn && r.cpitn.scores) || {};
   var cancerResult = (r.cancer && r.cancer.result) || {};
 
-  var row = [
+  return [
     r.id,
     r.createdAt || '',
     new Date().toISOString(),
@@ -149,7 +165,6 @@ function appendRecord(sheet, r) {
     r.overallNotes || '',
     r.schemaVersion || ''
   ];
-  sheet.appendRow(row);
 }
 
 function numOrBlank(v) { return (v === undefined || v === null) ? '' : v; }

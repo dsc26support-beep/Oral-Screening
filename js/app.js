@@ -8,6 +8,8 @@
   var wizard = null; // in-progress screening state
   var currentStep = null;
   var viewingDetailId = null;
+  var viewingDetailRecord = null;
+  var editingRecordId = null; // set while the wizard is editing an already-saved record
 
   // ---- draft autosave --------------------------------------------------
   // Persists the in-progress wizard (from the dmft step onward, once there
@@ -19,7 +21,11 @@
     try {
       localStorage.setItem(
         DRAFT_KEY,
-        JSON.stringify({ wizard: wizard, currentStep: currentStep }),
+        JSON.stringify({
+          wizard: wizard,
+          currentStep: currentStep,
+          editingRecordId: editingRecordId,
+        }),
       );
     } catch (e) {
       // storage full/unavailable - draft just won't persist this time
@@ -101,15 +107,16 @@
       qs("screen-" + s).hidden = s !== name;
     });
     qs("btn-back").hidden = name === "home";
+    var wizardTitle = editingRecordId ? "Edit Screening" : "New Screening";
     var titles = {
       home: "Oral Health Screening",
       settings: "Settings",
-      patient: "New Screening",
-      dmft: "New Screening",
-      pufa: "New Screening",
-      cpitn: "New Screening",
-      cancer: "New Screening",
-      review: "New Screening",
+      patient: wizardTitle,
+      dmft: wizardTitle,
+      pufa: wizardTitle,
+      cpitn: wizardTitle,
+      cancer: wizardTitle,
+      review: wizardTitle,
       detail: "Screening detail",
     };
     qs("app-bar-title").textContent = titles[name] || "Oral Health Screening";
@@ -164,6 +171,9 @@
     wizard = null;
     currentStep = null;
     viewingDetailId = null;
+    viewingDetailRecord = null;
+    editingRecordId = null;
+    qs("btn-submit-screening").textContent = "Submit & save";
     renderHomeList();
     renderDraftBanner();
     showScreen("home");
@@ -180,8 +190,9 @@
     var name =
       (draft.wizard.patient && draft.wizard.patient.idOrName) ||
       "(unnamed patient)";
-    qs("draft-banner-text").textContent =
-      "In-progress screening for " + name + " - not yet saved.";
+    qs("draft-banner-text").textContent = draft.editingRecordId
+      ? "Editing screening for " + name + " - changes not yet saved."
+      : "In-progress screening for " + name + " - not yet saved.";
   }
 
   qs("btn-resume-draft").addEventListener("click", function () {
@@ -265,6 +276,8 @@
       }
       clearDraft();
     }
+    editingRecordId = null;
+    qs("btn-submit-screening").textContent = "Submit & save";
     var last = getLastUsed();
     var settings = window.SyncEngine.getSettings();
     wizard = {
@@ -357,6 +370,10 @@
     if (!draft) return;
     wizard = draft.wizard;
     currentStep = draft.currentStep;
+    editingRecordId = draft.editingRecordId || null;
+    qs("btn-submit-screening").textContent = editingRecordId
+      ? "Save changes"
+      : "Submit & save";
     populatePatientFormFromWizard();
     renderCurrentStep(currentStep);
     // Jumping straight into a step skips the per-step pushLevel() calls a
@@ -737,11 +754,19 @@
   qs("btn-submit-screening").addEventListener("click", function () {
     wizard.overallNotes = qs("input-overall-notes").value.trim();
     var finalRecord = buildFinalRecord(wizard);
-    window.ScreeningDB.saveScreening(finalRecord)
+    var wasEditing = !!editingRecordId;
+    var dbCall = wasEditing
+      ? window.ScreeningDB.updateScreening(finalRecord)
+      : window.ScreeningDB.saveScreening(finalRecord);
+    dbCall
       .then(function () {
         saveLastUsed(wizard.examiner, wizard.campLocation);
         clearDraft();
-        showToast("Saved. Will sync when online.");
+        showToast(
+          wasEditing
+            ? "Changes saved. Will sync when online."
+            : "Saved. Will sync when online.",
+        );
         window.SyncEngine.syncNow();
         goHome();
       })
@@ -843,6 +868,7 @@
 
   function showDetail(record) {
     viewingDetailId = record.id;
+    viewingDetailRecord = record;
     var label = record.ageGroup === "child" ? "dmft / pufa" : "DMFT / PUFA";
     var html = "";
     html +=
@@ -907,6 +933,18 @@
     showScreen("detail");
     pushLevel();
   }
+
+  function startEdit(record) {
+    editingRecordId = record.id;
+    wizard = JSON.parse(JSON.stringify(record));
+    qs("btn-submit-screening").textContent = "Save changes";
+    populatePatientFormFromWizard();
+    if (goToStep("patient")) pushLevel();
+  }
+
+  qs("btn-edit-screening").addEventListener("click", function () {
+    if (viewingDetailRecord) startEdit(viewingDetailRecord);
+  });
 
   qs("btn-sync-now").addEventListener("click", function () {
     window.SyncEngine.syncNow();
